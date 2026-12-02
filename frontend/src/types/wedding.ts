@@ -182,6 +182,44 @@ export interface GuestItem {
   createdAt: string;
 }
 
+export type AngpaoMethod = "cash" | "transfer" | "ewallet" | "gift";
+export type AngpaoSide = "pria" | "wanita" | "bersama";
+
+export interface AngpaoRecord {
+  id: string;
+  guestId: string | null;
+  donorName: string;
+  donorPhone: string;
+  side: AngpaoSide;
+  method: AngpaoMethod;
+  amount: number;
+  envelopeCode: string;
+  giftDescription: string;
+  isThanked: boolean;
+  thankedAt: string | null;
+  receivedAt: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AngpaoSummary {
+  totalAmount: number;
+  totalCount: number;
+  thankedCount: number;
+  unthankedCount: number;
+  cashAmount: number;
+  cashCount: number;
+  transferAmount: number;
+  transferCount: number;
+  ewalletAmount: number;
+  ewalletCount: number;
+  giftCount: number;
+  priaAmount: number;
+  wanitaAmount: number;
+  bersamaAmount: number;
+}
+
 export interface TemplateMeta {
   id: string;
   name: string;

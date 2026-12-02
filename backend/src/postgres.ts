@@ -4,6 +4,7 @@ import dotenv from "dotenv";
 import { hashPassword } from "./auth";
 import { run12TablesMigration } from "./database/migration_service";
 import { NormalizedWeddingService } from "./services/normalizedWeddingService";
+import type { AngpaoInput, AngpaoUpdates } from "./angpaoValidation";
 
 if (typeof path !== "undefined" && typeof path.resolve === "function") {
   const envDir = typeof __dirname !== "undefined" ? __dirname : typeof process !== "undefined" ? process.cwd() : ".";
@@ -186,7 +187,29 @@ export async function initPostgres(): Promise<boolean> {
           google_sub VARCHAR(255),
           created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
         );
+
+        CREATE TABLE IF NOT EXISTS angpao_records (
+          id VARCHAR(100) PRIMARY KEY,
+          guest_id VARCHAR(100),
+          donor_name VARCHAR(150) NOT NULL,
+          donor_phone VARCHAR(50) DEFAULT '',
+          side VARCHAR(20) NOT NULL DEFAULT 'bersama',
+          method VARCHAR(20) NOT NULL DEFAULT 'cash',
+          amount BIGINT NOT NULL DEFAULT 0,
+          envelope_code VARCHAR(60) DEFAULT '',
+          gift_description VARCHAR(255) DEFAULT '',
+          is_thanked BOOLEAN NOT NULL DEFAULT FALSE,
+          thanked_at TIMESTAMP WITH TIME ZONE,
+          received_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+          notes TEXT DEFAULT '',
+          deleted_at TIMESTAMP WITH TIME ZONE,
+          created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+          updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+        );
       `);
+
+      await pool.query("CREATE INDEX IF NOT EXISTS idx_angpao_deleted_at ON angpao_records(deleted_at);");
+      await pool.query("CREATE INDEX IF NOT EXISTS idx_angpao_received_at ON angpao_records(received_at DESC);");
 
       // Keep older databases compatible with Google account linking.
       await pool.query("ALTER TABLE users ADD COLUMN IF NOT EXISTS google_sub VARCHAR(255)");
@@ -919,4 +942,114 @@ export const postgresService = {
       );
       return (res.rowCount || 0) > 0;
     },
+
+  // ANGPAO RECORDS
+  async getAngpaoRecords() {
+    if (!pool) return [];
+    const res = await pool.query(
+      "SELECT * FROM angpao_records WHERE deleted_at IS NULL ORDER BY received_at DESC, created_at DESC"
+    );
+    return res.rows;
+  },
+
+  async getAngpaoRecordById(id: string) {
+    if (!pool) return null;
+    const res = await pool.query(
+      "SELECT * FROM angpao_records WHERE id = $1 AND deleted_at IS NULL",
+      [id]
+    );
+    return res.rows[0] || null;
+  },
+
+  async createAngpaoRecord(record: AngpaoInput & { id: string; createdAt?: string }) {
+    if (!pool) return null;
+    const now = record.createdAt || new Date().toISOString();
+    const thankedAt = record.isThanked ? now : null;
+    const res = await pool.query(
+      `INSERT INTO angpao_records (
+        id, guest_id, donor_name, donor_phone, side, method, amount,
+        envelope_code, gift_description, is_thanked, thanked_at,
+        received_at, notes, created_at, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+      RETURNING *`,
+      [
+        record.id,
+        record.guestId,
+        record.donorName,
+        record.donorPhone,
+        record.side,
+        record.method,
+        record.amount,
+        record.envelopeCode,
+        record.giftDescription,
+        record.isThanked,
+        thankedAt,
+        record.receivedAt,
+        record.notes,
+        now,
+        now,
+      ]
+    );
+    return res.rows[0] || null;
+  },
+
+  async updateAngpaoRecord(id: string, updates: AngpaoUpdates) {
+    if (!pool) return null;
+    const existing = await this.getAngpaoRecordById(id);
+    if (!existing) return null;
+
+    const now = new Date().toISOString();
+    const existingThanked = Boolean(existing.is_thanked ?? existing.isThanked);
+    const existingThankedAt = existing.thanked_at ?? existing.thankedAt ?? null;
+    const nextIsThanked = updates.isThanked !== undefined ? updates.isThanked : existingThanked;
+    let nextThankedAt = existingThankedAt;
+    if (updates.isThanked !== undefined) {
+      nextThankedAt = updates.isThanked ? (existingThankedAt || now) : null;
+    }
+
+    const res = await pool.query(
+      `UPDATE angpao_records SET
+        guest_id = $1,
+        donor_name = $2,
+        donor_phone = $3,
+        side = $4,
+        method = $5,
+        amount = $6,
+        envelope_code = $7,
+        gift_description = $8,
+        is_thanked = $9,
+        thanked_at = $10,
+        received_at = $11,
+        notes = $12,
+        updated_at = $13
+      WHERE id = $14 AND deleted_at IS NULL
+      RETURNING *`,
+      [
+        updates.guestId !== undefined ? updates.guestId : (existing.guest_id ?? existing.guestId ?? null),
+        updates.donorName !== undefined ? updates.donorName : (existing.donor_name ?? existing.donorName),
+        updates.donorPhone !== undefined ? updates.donorPhone : (existing.donor_phone ?? existing.donorPhone ?? ""),
+        updates.side !== undefined ? updates.side : existing.side,
+        updates.method !== undefined ? updates.method : existing.method,
+        updates.amount !== undefined ? updates.amount : Number(existing.amount ?? 0),
+        updates.envelopeCode !== undefined ? updates.envelopeCode : (existing.envelope_code ?? existing.envelopeCode ?? ""),
+        updates.giftDescription !== undefined ? updates.giftDescription : (existing.gift_description ?? existing.giftDescription ?? ""),
+        nextIsThanked,
+        nextThankedAt,
+        updates.receivedAt !== undefined ? updates.receivedAt : (existing.received_at ?? existing.receivedAt),
+        updates.notes !== undefined ? updates.notes : (existing.notes ?? ""),
+        now,
+        id,
+      ]
+    );
+    return res.rows[0] || null;
+  },
+
+  async deleteAngpaoRecord(id: string) {
+    if (!pool) return false;
+    const res = await pool.query(
+      "UPDATE angpao_records SET deleted_at = NOW(), updated_at = NOW() WHERE id = $1 AND deleted_at IS NULL",
+      [id]
+    );
+    return (res.rowCount || 0) > 0;
+  },
 };

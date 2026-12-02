@@ -82,6 +82,29 @@ CREATE TABLE IF NOT EXISTS public.wishes (
 -- Index buku tamu
 CREATE INDEX IF NOT EXISTS idx_wishes_created_at ON public.wishes(created_at DESC);
 
+-- 4. Table: angpao_records (Pencatatan angpao & tanda kasih tamu)
+CREATE TABLE IF NOT EXISTS public.angpao_records (
+    id TEXT PRIMARY KEY,
+    guest_id TEXT,
+    donor_name TEXT NOT NULL,
+    donor_phone TEXT DEFAULT '',
+    side TEXT NOT NULL DEFAULT 'bersama',
+    method TEXT NOT NULL DEFAULT 'cash',
+    amount BIGINT NOT NULL DEFAULT 0,
+    envelope_code TEXT DEFAULT '',
+    gift_description TEXT DEFAULT '',
+    is_thanked BOOLEAN NOT NULL DEFAULT FALSE,
+    thanked_at TIMESTAMPTZ,
+    received_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    notes TEXT DEFAULT '',
+    deleted_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_angpao_deleted_at ON public.angpao_records(deleted_at);
+CREATE INDEX IF NOT EXISTS idx_angpao_received_at ON public.angpao_records(received_at DESC);
+
 -- ========================================================
 -- ROW LEVEL SECURITY (RLS) POLICIES
 -- ========================================================
@@ -89,6 +112,7 @@ CREATE INDEX IF NOT EXISTS idx_wishes_created_at ON public.wishes(created_at DES
 ALTER TABLE public.weddings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.guests ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.wishes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.angpao_records ENABLE ROW LEVEL SECURITY;
 
 -- Policy: weddings (Public Read, Admin Write)
 CREATE POLICY "Allow public read for weddings" ON public.weddings
@@ -112,6 +136,9 @@ CREATE POLICY "Allow insert wishes" ON public.wishes
     FOR INSERT WITH CHECK (true);
 
 CREATE POLICY "Allow modify wishes" ON public.wishes
+    FOR ALL USING (true) WITH CHECK (true);
+
+CREATE POLICY "Allow modify angpao_records" ON public.angpao_records
     FOR ALL USING (true) WITH CHECK (true);
 
 -- ========================================================

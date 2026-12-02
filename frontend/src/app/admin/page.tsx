@@ -27,10 +27,11 @@ import {
   Camera,
   QrCode,
   MoreVertical,
+  Wallet,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { AdminAuthView } from "./components/AdminAuthView";
-import { WeddingInvitationData, GuestItem, WishMessage, getMainEvent } from "@/types/wedding";
+import { WeddingInvitationData, GuestItem, WishMessage, AngpaoRecord, getMainEvent } from "@/types/wedding";
 import {
   getInvitationData,
   getGuests,
@@ -39,18 +40,19 @@ import {
   saveInvitationData,
   syncWithBackend,
 } from "@/lib/invitationStore";
-import { checkBackendHealth, setStoredAuthToken } from "@/lib/api";
+import { checkBackendHealth, fetchAngpaoFromBackend, setStoredAuthToken } from "@/lib/api";
 import { AdminOverview } from "./components/AdminOverview";
 import { TemplateThemeManager } from "./components/TemplateThemeManager";
 import { CoupleEventManager } from "./components/CoupleEventManager";
 import { GuestListManager } from "./components/GuestListManager";
 import { RsvpManager } from "./components/RsvpManager";
+import { AngpaoManager } from "./components/AngpaoManager";
 import { LivePreviewModal } from "./components/LivePreviewModal";
 import { CoupleSetupModal } from "./components/CoupleSetupModal";
 import { TemplateEditorWorkspace } from "./components/TemplateEditorWorkspace";
 import { A3PosterModal } from "@/components/photobox/A3PosterModal";
 
-type AdminTab = "overview" | "templates" | "wedding-data" | "guests" | "wishes";
+type AdminTab = "overview" | "templates" | "wedding-data" | "guests" | "wishes" | "angpao";
 
 interface NavGroup {
   groupTitle: string;
@@ -72,6 +74,9 @@ function AdminDashboardContent() {
   );
   const [guests, setGuests] = useState<GuestItem[]>(getGuests());
   const [wishes, setWishes] = useState<WishMessage[]>(getWishes());
+  const [angpaoRecords, setAngpaoRecords] = useState<AngpaoRecord[]>([]);
+  const [angpaoLoading, setAngpaoLoading] = useState<boolean>(true);
+  const [angpaoLoadError, setAngpaoLoadError] = useState<string>("");
   const [isPreviewOpen, setIsPreviewOpen] = useState<boolean>(false);
   const [previewOverrideTemplate, setPreviewOverrideTemplate] = useState<string | undefined>(undefined);
   const [previewOverrideData, setPreviewOverrideData] = useState<WeddingInvitationData | undefined>(undefined);
@@ -130,6 +135,46 @@ function AdminDashboardContent() {
       router.replace("/admin/login");
     }
   }, [isLoading, isAuthenticated, router]);
+
+  const loadAngpaoRecords = React.useCallback(async () => {
+    setAngpaoLoading(true);
+    setAngpaoLoadError("");
+    try {
+      const res = await fetchAngpaoFromBackend();
+      setAngpaoRecords(res.records);
+    } catch (err) {
+      setAngpaoLoadError(
+        err instanceof Error ? err.message : "Gagal memuat catatan angpao dari server."
+      );
+    } finally {
+      setAngpaoLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    let cancelled = false;
+    fetchAngpaoFromBackend()
+      .then((res) => {
+        if (!cancelled) {
+          setAngpaoRecords(res.records);
+          setAngpaoLoadError("");
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setAngpaoLoadError(
+            err instanceof Error ? err.message : "Gagal memuat catatan angpao dari server."
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setAngpaoLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated]);
 
   const handleResetData = () => {
     if (confirm("Kembalikan seluruh data undangan ke pengaturan bawaan awal?")) {
@@ -271,6 +316,12 @@ function AdminDashboardContent() {
           label: "Buku Tamu & RSVP",
           icon: MessageSquareHeart,
           badge: wishes.length,
+        },
+        {
+          id: "angpao",
+          label: "Catatan Angpao",
+          icon: Wallet,
+          badge: angpaoRecords.length,
         },
       ],
     },
@@ -817,6 +868,7 @@ function AdminDashboardContent() {
                   data={invitationData}
                   guests={guests}
                   wishes={wishes}
+                  angpaoRecords={angpaoRecords}
                   onNavigateTab={(tab) => setActiveTab(tab)}
                   onOpenPreview={() => setIsPreviewOpen(true)}
                   onOpenCoupleModal={() => setIsCoupleModalOpen(true)}
@@ -860,6 +912,18 @@ function AdminDashboardContent() {
                 <RsvpManager
                   wishes={wishes}
                   onWishesUpdated={(updated) => setWishes(updated)}
+                />
+              )}
+
+              {activeTab === "angpao" && (
+                <AngpaoManager
+                  data={invitationData}
+                  guests={guests}
+                  records={angpaoRecords}
+                  loading={angpaoLoading}
+                  loadError={angpaoLoadError}
+                  onRecordsChange={setAngpaoRecords}
+                  onReload={loadAngpaoRecords}
                 />
               )}
             </motion.div>
@@ -939,6 +1003,7 @@ function AdminDashboardContent() {
             { id: "wedding-data", label: "Mempelai", icon: HeartHandshake },
             { id: "guests", label: "Tamu", icon: Users, badge: guests.length },
             { id: "wishes", label: "RSVP", icon: MessageSquareHeart, badge: wishes.length },
+            { id: "angpao", label: "Angpao", icon: Wallet, badge: angpaoRecords.length },
           ].map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;

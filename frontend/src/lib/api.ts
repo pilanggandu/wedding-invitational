@@ -1,6 +1,7 @@
-import { WeddingInvitationData, GuestItem, WishMessage } from "@/types/wedding";
+import { WeddingInvitationData, GuestItem, WishMessage, AngpaoRecord, AngpaoSummary } from "@/types/wedding";
 import { AuthUser, AuthResponse } from "@/types/auth";
 import type { GuestDraft } from "./guestData";
+import { parseNominalInput, type AngpaoDraft } from "./angpaoData";
 
 export const AUTH_TOKEN_KEY = "wedding_auth_token_v1";
 
@@ -432,6 +433,107 @@ export async function updateSectionApi(
     body: JSON.stringify(updates),
   });
   return !error;
+}
+
+// ----------------------------------------------------
+// ANGPAO RECORDS API (Admin Only)
+// ----------------------------------------------------
+
+export class AngpaoSaveError extends Error {
+  constructor(message: string, public readonly unconfirmed: boolean) {
+    super(message);
+    this.name = "AngpaoSaveError";
+  }
+}
+
+export async function fetchAngpaoFromBackend(): Promise<{
+  records: AngpaoRecord[];
+  summary: AngpaoSummary;
+  source?: string;
+}> {
+  const { data, error } = await apiRequest<{
+    success: boolean;
+    records: AngpaoRecord[];
+    summary: AngpaoSummary;
+    source?: string;
+  }>("/angpao");
+
+  if (error || !data || !Array.isArray(data.records)) {
+    throw new Error(error || "Gagal memuat catatan angpao dari server.");
+  }
+
+  return {
+    records: data.records,
+    summary: data.summary,
+    source: data.source,
+  };
+}
+
+function buildAngpaoPayload(draft: AngpaoDraft) {
+  return {
+    guestId: draft.guestId,
+    donorName: draft.donorName.trim(),
+    donorPhone: draft.donorPhone.trim(),
+    side: draft.side,
+    method: draft.method,
+    amount: parseNominalInput(draft.amountInput),
+    envelopeCode: draft.envelopeCode.trim(),
+    giftDescription: draft.giftDescription.trim(),
+    isThanked: draft.isThanked,
+    receivedAt: new Date(`${draft.receivedDate}T12:00:00+07:00`).toISOString(),
+    notes: draft.notes.trim(),
+  };
+}
+
+export async function createAngpaoToBackend(draft: AngpaoDraft): Promise<AngpaoRecord> {
+  const { data, error, status } = await apiRequest<{ success: boolean; record: AngpaoRecord }>(
+    "/angpao",
+    {
+      method: "POST",
+      body: JSON.stringify(buildAngpaoPayload(draft)),
+    }
+  );
+  if (error || !data?.record?.id) {
+    throw new AngpaoSaveError(
+      error || "Server belum mengonfirmasi penyimpanan catatan angpao.",
+      status === undefined || status >= 500 || !error
+    );
+  }
+  return data.record;
+}
+
+export async function updateAngpaoInBackend(
+  id: string,
+  updates: Partial<AngpaoDraft> | { isThanked: boolean }
+): Promise<AngpaoRecord> {
+  const body =
+    "donorName" in updates
+      ? buildAngpaoPayload(updates as AngpaoDraft)
+      : updates;
+
+  const { data, error, status } = await apiRequest<{ success: boolean; record: AngpaoRecord }>(
+    `/angpao/${encodeURIComponent(id)}`,
+    {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }
+  );
+  if (error || !data?.record?.id) {
+    throw new AngpaoSaveError(
+      error || "Server belum mengonfirmasi pembaruan catatan angpao.",
+      status === undefined || status >= 500 || !error
+    );
+  }
+  return data.record;
+}
+
+export async function deleteAngpaoFromBackend(id: string): Promise<void> {
+  const { error } = await apiRequest(`/angpao/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+  });
+  if (error) {
+    throw new Error(error);
+  }
 }
 
 // ----------------------------------------------------

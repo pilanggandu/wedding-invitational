@@ -215,6 +215,26 @@ export async function run12TablesMigration(pool: Pool): Promise<void> {
       updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
       CONSTRAINT uq_section_code UNIQUE (section_code)
     );
+
+    -- 13. ANGPAO_RECORDS
+    CREATE TABLE IF NOT EXISTS angpao_records (
+      id VARCHAR(100) PRIMARY KEY,
+      guest_id VARCHAR(100),
+      donor_name VARCHAR(150) NOT NULL,
+      donor_phone VARCHAR(50) DEFAULT '',
+      side VARCHAR(20) NOT NULL DEFAULT 'bersama',
+      method VARCHAR(20) NOT NULL DEFAULT 'cash',
+      amount BIGINT NOT NULL DEFAULT 0,
+      envelope_code VARCHAR(60) DEFAULT '',
+      gift_description VARCHAR(255) DEFAULT '',
+      is_thanked BOOLEAN NOT NULL DEFAULT FALSE,
+      thanked_at TIMESTAMP WITH TIME ZONE,
+      received_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+      notes TEXT DEFAULT '',
+      deleted_at TIMESTAMP WITH TIME ZONE,
+      created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+      updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    );
   `);
 
   // Pastikan kolom baru di tabel guests & wishes ada sebelum pembuatan index
@@ -262,6 +282,9 @@ export async function run12TablesMigration(pool: Pool): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_gifts_type ON wedding_gifts(type);
 
     CREATE INDEX IF NOT EXISTS idx_sections_enabled_sort ON section_settings(is_enabled, sort_order);
+
+    CREATE INDEX IF NOT EXISTS idx_angpao_deleted_at ON angpao_records(deleted_at);
+    CREATE INDEX IF NOT EXISTS idx_angpao_received_at ON angpao_records(received_at DESC);
   `);
 
   console.log("Skema 12 tabel berhasil diverifikasi!");

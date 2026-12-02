@@ -10,6 +10,7 @@ import wishesRoutes from "./routes/wishes";
 import authRoutes from "./routes/auth";
 import rsvpsRoutes from "./routes/rsvps";
 import sectionsRoutes from "./routes/sections";
+import angpaoRoutes from "./routes/angpao";
 
 dotenv.config();
 dotenv.config({ path: path.resolve(import.meta.dirname, "../../.env") });
@@ -76,6 +77,7 @@ app.use("/api/wishes", wishesRoutes);
 app.use("/api/auth", authRoutes);
 app.use("/api/rsvps", rsvpsRoutes);
 app.use("/api/sections", sectionsRoutes);
+app.use("/api/angpao", angpaoRoutes);
 
 // Root route info
 app.get("/", (_req: Request, res: Response) => {
@@ -87,6 +89,7 @@ app.get("/", (_req: Request, res: Response) => {
       "/api/invitation (GET, PUT)",
       "/api/guests (GET, POST, PATCH, DELETE)",
       "/api/wishes (GET, POST, DELETE)",
+      "/api/angpao (GET, POST, PATCH, DELETE)",
     ],
     database: isSupabaseConfigured() ? "supabase" : "sqlite (server/data/wedding.db)",
     supabaseConfigured: isSupabaseConfigured(),

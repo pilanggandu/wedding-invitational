@@ -4,6 +4,7 @@ import path from "node:path";
 import fs from "node:fs";
 import { randomUUID } from "node:crypto";
 import { hashPassword } from "./auth";
+import { formatAngpaoRecord, type AngpaoInput, type AngpaoUpdates } from "./angpaoValidation";
 
 // Pastikan direktori backend/data ada
 const dbDir = process.env.DB_DIR
@@ -79,7 +80,29 @@ db.exec(`
     google_sub TEXT,
     created_at TEXT
   );
+
+  CREATE TABLE IF NOT EXISTS angpao_records (
+    id TEXT PRIMARY KEY,
+    guest_id TEXT,
+    donor_name TEXT NOT NULL,
+    donor_phone TEXT DEFAULT '',
+    side TEXT NOT NULL DEFAULT 'bersama',
+    method TEXT NOT NULL DEFAULT 'cash',
+    amount INTEGER NOT NULL DEFAULT 0,
+    envelope_code TEXT DEFAULT '',
+    gift_description TEXT DEFAULT '',
+    is_thanked INTEGER NOT NULL DEFAULT 0,
+    thanked_at TEXT,
+    received_at TEXT NOT NULL,
+    notes TEXT DEFAULT '',
+    deleted_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
 `);
+
+db.exec("CREATE INDEX IF NOT EXISTS idx_angpao_deleted_at ON angpao_records(deleted_at);");
+db.exec("CREATE INDEX IF NOT EXISTS idx_angpao_received_at ON angpao_records(received_at DESC);");
 
 const userColumns = db.prepare("PRAGMA table_info(users)").all() as Array<{ name: string }>;
 if (!userColumns.some((column) => column.name === "google_sub")) {
@@ -900,4 +923,104 @@ export const sqliteService = {
         .run(googleSub, userId, googleSub);
       return result.changes > 0;
     },
+
+  // ANGPAO RECORDS
+  getAngpaoRecords() {
+    const rows = db
+      .prepare(
+        "SELECT * FROM angpao_records WHERE deleted_at IS NULL ORDER BY received_at DESC, created_at DESC"
+      )
+      .all() as Array<Record<string, any>>;
+    return rows.map(formatAngpaoRecord);
+  },
+
+  getAngpaoRecordById(id: string) {
+    const row = db
+      .prepare("SELECT * FROM angpao_records WHERE id = ? AND deleted_at IS NULL")
+      .get(id) as Record<string, any> | undefined;
+    return row ? formatAngpaoRecord(row) : null;
+  },
+
+  createAngpaoRecord(record: AngpaoInput & { id: string; createdAt?: string }) {
+    const now = record.createdAt || new Date().toISOString();
+    const thankedAt = record.isThanked ? now : null;
+    db.prepare(`
+      INSERT INTO angpao_records (
+        id, guest_id, donor_name, donor_phone, side, method, amount,
+        envelope_code, gift_description, is_thanked, thanked_at,
+        received_at, notes, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      record.id,
+      record.guestId,
+      record.donorName,
+      record.donorPhone,
+      record.side,
+      record.method,
+      record.amount,
+      record.envelopeCode,
+      record.giftDescription,
+      record.isThanked ? 1 : 0,
+      thankedAt,
+      record.receivedAt,
+      record.notes,
+      now,
+      now
+    );
+    return this.getAngpaoRecordById(record.id);
+  },
+
+  updateAngpaoRecord(id: string, updates: AngpaoUpdates) {
+    const existing = this.getAngpaoRecordById(id);
+    if (!existing) return null;
+
+    const now = new Date().toISOString();
+    const nextIsThanked = updates.isThanked !== undefined ? updates.isThanked : existing.isThanked;
+    let nextThankedAt = existing.thankedAt;
+    if (updates.isThanked !== undefined) {
+      nextThankedAt = updates.isThanked ? (existing.thankedAt || now) : null;
+    }
+
+    db.prepare(`
+      UPDATE angpao_records SET
+        guest_id = ?,
+        donor_name = ?,
+        donor_phone = ?,
+        side = ?,
+        method = ?,
+        amount = ?,
+        envelope_code = ?,
+        gift_description = ?,
+        is_thanked = ?,
+        thanked_at = ?,
+        received_at = ?,
+        notes = ?,
+        updated_at = ?
+      WHERE id = ? AND deleted_at IS NULL
+    `).run(
+      updates.guestId !== undefined ? updates.guestId : existing.guestId,
+      updates.donorName !== undefined ? updates.donorName : existing.donorName,
+      updates.donorPhone !== undefined ? updates.donorPhone : existing.donorPhone,
+      updates.side !== undefined ? updates.side : existing.side,
+      updates.method !== undefined ? updates.method : existing.method,
+      updates.amount !== undefined ? updates.amount : existing.amount,
+      updates.envelopeCode !== undefined ? updates.envelopeCode : existing.envelopeCode,
+      updates.giftDescription !== undefined ? updates.giftDescription : existing.giftDescription,
+      nextIsThanked ? 1 : 0,
+      nextThankedAt,
+      updates.receivedAt !== undefined ? updates.receivedAt : existing.receivedAt,
+      updates.notes !== undefined ? updates.notes : existing.notes,
+      now,
+      id
+    );
+    return this.getAngpaoRecordById(id);
+  },
+
+  deleteAngpaoRecord(id: string) {
+    const now = new Date().toISOString();
+    const res = db
+      .prepare("UPDATE angpao_records SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL")
+      .run(now, now, id);
+    return res.changes > 0;
+  },
 };

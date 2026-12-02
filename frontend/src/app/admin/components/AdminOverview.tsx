@@ -25,17 +25,20 @@ import {
   TrendingUp,
   Camera,
   QrCode,
+  Wallet,
 } from "lucide-react";
-import { WeddingInvitationData, GuestItem, WishMessage, getMainEvent } from "@/types/wedding";
+import { WeddingInvitationData, GuestItem, WishMessage, AngpaoRecord, getMainEvent } from "@/types/wedding";
 import { AVAILABLE_TEMPLATES } from "@/data/templates";
 import { generateWhatsAppInvitationUrl } from "@/lib/invitationStore";
 import { fetchRsvpsApi } from "@/lib/api";
+import { computeAngpaoSummary, formatRupiah } from "@/lib/angpaoData";
 
 interface AdminOverviewProps {
   data: WeddingInvitationData;
   guests: GuestItem[];
   wishes: WishMessage[];
-  onNavigateTab: (tab: "templates" | "wedding-data" | "guests" | "wishes") => void;
+  angpaoRecords?: AngpaoRecord[];
+  onNavigateTab: (tab: "templates" | "wedding-data" | "guests" | "wishes" | "angpao") => void;
   onOpenPreview: () => void;
   onOpenCoupleModal?: () => void;
   onOpenA3Poster?: () => void;
@@ -45,6 +48,7 @@ export function AdminOverview({
   data,
   guests,
   wishes,
+  angpaoRecords = [],
   onNavigateTab,
   onOpenPreview,
   onOpenCoupleModal,
@@ -68,6 +72,7 @@ export function AdminOverview({
   }, [guests, wishes]);
 
   const totalGuests = guests.length;
+  const angpaoSummary = computeAngpaoSummary(angpaoRecords);
   const sentGuests = guests.filter((g) => g.isSent).length;
   const openedGuests = guests.filter((g) => (g.openCount || 0) > 0).length;
   const pendingSendGuests = guests.filter((g) => !g.isSent);
@@ -910,6 +915,39 @@ export function AdminOverview({
             </button>
           )}
         </div>
+      </div>
+
+      {/* 7. Ringkasan Catatan Angpao */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 sm:p-6 shadow-[0_2px_12px_rgba(0,0,0,0.03)] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-start gap-4">
+          <div className="w-11 h-11 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+            <Wallet className="w-5 h-5" />
+          </div>
+          <div>
+            <h3 className="text-base font-bold text-slate-900 tracking-tight">
+              Catatan Angpao &amp; Kado
+            </h3>
+            {angpaoSummary.totalCount > 0 ? (
+              <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
+                Tercatat <strong className="font-mono text-emerald-800">{formatRupiah(angpaoSummary.totalAmount)}</strong> dari{" "}
+                <strong className="text-slate-900">{angpaoSummary.totalCount}</strong> catatan ({angpaoSummary.unthankedCount} belum dibalas).
+              </p>
+            ) : (
+              <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
+                Belum ada catatan angpao masuk. Catat amplop tunai, transfer bank, QRIS, atau kado barang di sini.
+              </p>
+            )}
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => onNavigateTab("angpao")}
+          className="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0"
+        >
+          <Wallet className="w-4 h-4 text-amber-300" />
+          <span>Buka Catatan Angpao</span>
+        </button>
       </div>
     </div>
   );
